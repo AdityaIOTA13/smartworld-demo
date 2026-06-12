@@ -1,0 +1,6 @@
+node_modules/
+nohup.out
+Data/Bareshell_equirect_original.png
+/tmp/
+*.log
+.DS_Store

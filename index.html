@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Smartworld 360° Viewer</title>
+  <script src="https://aframe.io/releases/1.5.0/aframe.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background: #000;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    }
+
+    /* ── A-Frame scene fills the viewport ── */
+    a-scene {
+      position: absolute;
+      inset: 0;
+    }
+
+    /* ── HUD overlay ── */
+    #hud {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 10;
+    }
+
+    /* Logo — top-left */
+    #logo {
+      position: absolute;
+      top: 20px;
+      left: 24px;
+      pointer-events: auto;
+    }
+    #logo img {
+      height: 44px;
+      width: auto;
+      display: block;
+      user-select: none;
+    }
+
+    /* Floor-plan card — top-right */
+    #floorplan-card {
+      position: absolute;
+      top: 20px;
+      right: 24px;
+      width: 240px;
+      background: rgba(255,255,255,.08);
+      backdrop-filter: blur(14px) saturate(1.4);
+      -webkit-backdrop-filter: blur(14px) saturate(1.4);
+      border: 1px solid rgba(255,255,255,.18);
+      border-radius: 12px;
+      padding: 8px;
+      pointer-events: auto;
+      cursor: pointer;
+      transition: transform .2s ease, background .2s ease;
+    }
+    #floorplan-card:hover {
+      transform: scale(1.03);
+      background: rgba(255,255,255,.14);
+    }
+    #floorplan-card img {
+      width: 100%;
+      border-radius: 6px;
+      display: block;
+      user-select: none;
+    }
+    #floorplan-label {
+      text-align: center;
+      font-size: 10px;
+      letter-spacing: .06em;
+      text-transform: uppercase;
+      color: rgba(255,255,255,.6);
+      margin-top: 6px;
+    }
+
+    /* Floorplan lightbox */
+    #floorplan-lightbox {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,.82);
+      z-index: 100;
+      align-items: center;
+      justify-content: center;
+      pointer-events: auto;
+    }
+    #floorplan-lightbox.open { display: flex; }
+    #floorplan-lightbox img {
+      max-width: 88vw;
+      max-height: 84vh;
+      border-radius: 12px;
+      box-shadow: 0 32px 80px rgba(0,0,0,.8);
+    }
+    #lightbox-close {
+      position: absolute;
+      top: 20px;
+      right: 24px;
+      color: #fff;
+      font-size: 28px;
+      cursor: pointer;
+      opacity: .7;
+      background: none;
+      border: none;
+      line-height: 1;
+    }
+    #lightbox-close:hover { opacity: 1; }
+
+    /* Segmented toggle — bottom-center */
+    #toggle-bar {
+      position: absolute;
+      bottom: 32px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 0;
+      background: rgba(10,10,10,.55);
+      backdrop-filter: blur(18px) saturate(1.6);
+      -webkit-backdrop-filter: blur(18px) saturate(1.6);
+      border: 1px solid rgba(255,255,255,.14);
+      border-radius: 100px;
+      padding: 4px;
+      pointer-events: auto;
+      user-select: none;
+    }
+
+    .seg-btn {
+      position: relative;
+      background: none;
+      border: none;
+      color: rgba(255,255,255,.55);
+      font-size: 12px;
+      font-weight: 500;
+      letter-spacing: .04em;
+      padding: 9px 22px;
+      border-radius: 100px;
+      cursor: pointer;
+      transition: color .25s ease;
+      white-space: nowrap;
+      z-index: 1;
+    }
+    .seg-btn:hover { color: rgba(255,255,255,.85); }
+    .seg-btn.active { color: #fff; }
+
+    /* sliding pill */
+    #toggle-pill {
+      position: absolute;
+      top: 4px;
+      height: calc(100% - 8px);
+      border-radius: 100px;
+      background: rgba(255,255,255,.16);
+      border: 1px solid rgba(255,255,255,.22);
+      transition: left .3s cubic-bezier(.4,0,.2,1), width .3s cubic-bezier(.4,0,.2,1);
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    /* Scene transition fade */
+    #scene-fade {
+      position: fixed;
+      inset: 0;
+      background: #000;
+      opacity: 0;
+      pointer-events: none;
+      z-index: 9;
+      transition: opacity .3s ease;
+    }
+    #scene-fade.fading { opacity: 1; pointer-events: auto; }
+
+    /* Fullscreen button */
+    #fs-btn {
+      position: absolute;
+      bottom: 32px;
+      right: 24px;
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      background: rgba(255,255,255,.1);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(255,255,255,.18);
+      color: rgba(255,255,255,.7);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: auto;
+      transition: background .2s ease, color .2s ease;
+    }
+    #fs-btn:hover { background: rgba(255,255,255,.2); color: #fff; }
+    #fs-btn svg { width: 16px; height: 16px; fill: currentColor; }
+
+    /* Kill any A-Frame injected UI */
+    .a-enter-vr, .a-enter-ar, .a-orientation-modal { display: none !important; }
+
+    /* Responsive */
+    @media (max-width: 500px) {
+      .seg-btn { font-size: 11px; padding: 8px 14px; }
+      #floorplan-card { width: 150px; }
+      #logo img { height: 34px; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- A-Frame 360° scene -->
+  <a-scene
+    embedded
+    vr-mode-ui="enabled: false"
+    loading-screen="enabled: false"
+    renderer="antialias: true; colorManagement: true"
+  >
+    <a-assets>
+      <img id="img-bare"   src="Data/Bareshell_equirect.png"    crossorigin="anonymous" />
+      <img id="img-int01"  src="Data/Interior_equirect_01.png"  crossorigin="anonymous" />
+      <img id="img-int02"  src="Data/Interior_equirect_02.png"  crossorigin="anonymous" />
+      <img id="img-int03"  src="Data/Interior_equirect_03.png"  crossorigin="anonymous" />
+    </a-assets>
+
+    <a-sky id="sky" src="#img-bare" rotation="0 -90 0"></a-sky>
+
+    <a-entity
+      id="cam-rig"
+      position="0 1.6 0"
+    >
+      <a-camera
+        look-controls="magicWindowTrackingEnabled: false; touchEnabled: true; mouseEnabled: true"
+        wasd-controls="enabled: false"
+        zoom="1"
+      ></a-camera>
+    </a-entity>
+  </a-scene>
+
+  <!-- Fade overlay -->
+  <div id="scene-fade"></div>
+
+  <!-- HUD -->
+  <div id="hud">
+
+    <!-- Logo -->
+    <div id="logo">
+      <img src="Data/Smartworld logo.png" alt="Smartworld" draggable="false" />
+    </div>
+
+    <!-- Floorplan card -->
+    <div id="floorplan-card" title="View floor plan">
+      <img src="Data/Floorplan of the room.jpg" alt="Floor Plan" draggable="false" />
+      <div id="floorplan-label">Floor Plan</div>
+    </div>
+
+    <!-- Segmented toggle -->
+    <div id="toggle-bar" role="group" aria-label="View selector">
+      <div id="toggle-pill"></div>
+      <button class="seg-btn active" data-src="#img-bare"  data-idx="0">Bareshell</button>
+      <button class="seg-btn"       data-src="#img-int01" data-idx="1">Interior 01</button>
+      <button class="seg-btn"       data-src="#img-int02" data-idx="2">Interior 02</button>
+      <button class="seg-btn"       data-src="#img-int03" data-idx="3">Interior 03</button>
+    </div>
+
+    <!-- Fullscreen -->
+    <button id="fs-btn" title="Toggle fullscreen" aria-label="Toggle fullscreen">
+      <svg id="fs-icon-enter" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+        <path d="M3 3h6v2H5v4H3V3zm12 0h6v6h-2V5h-4V3zM3 15h2v4h4v2H3v-6zm16 4h-4v2h6v-6h-2v4z"/>
+      </svg>
+      <svg id="fs-icon-exit" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" style="display:none">
+        <path d="M5 16h-2v5h5v-2H5v-3zm-2-8h2V5h3V3H3v5zm14 11h-3v2h5v-5h-2v3zM16 3v2h3v3h2V3h-5z"/>
+      </svg>
+    </button>
+  </div>
+
+  <!-- Floorplan lightbox -->
+  <div id="floorplan-lightbox">
+    <button id="lightbox-close" aria-label="Close">&times;</button>
+    <img src="Data/Floorplan of the room.jpg" alt="Floor Plan" draggable="false" />
+  </div>
+
+  <script>
+    /* ── Segmented toggle with sliding pill ── */
+    const buttons  = document.querySelectorAll('.seg-btn');
+    const pill     = document.getElementById('toggle-pill');
+    const sky      = document.getElementById('sky');
+    const fade     = document.getElementById('scene-fade');
+
+    function movePill(btn) {
+      const barRect = document.getElementById('toggle-bar').getBoundingClientRect();
+      const btnRect = btn.getBoundingClientRect();
+      pill.style.left  = (btnRect.left - barRect.left) + 'px';
+      pill.style.width = btnRect.width + 'px';
+    }
+
+    // Init pill on load (after layout)
+    window.addEventListener('load', () => {
+      const active = document.querySelector('.seg-btn.active');
+      if (active) movePill(active);
+    });
+
+    buttons.forEach(btn => {
+      btn.addEventListener('click', () => {
+        if (btn.classList.contains('active')) return;
+
+        // Cross-fade transition
+        fade.classList.add('fading');
+        setTimeout(() => {
+          buttons.forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+          sky.setAttribute('src', btn.dataset.src);
+          movePill(btn);
+          fade.classList.remove('fading');
+        }, 290);
+      });
+    });
+
+    // Recalculate pill on resize
+    window.addEventListener('resize', () => {
+      const active = document.querySelector('.seg-btn.active');
+      if (active) movePill(active);
+    });
+
+    /* ── Floorplan lightbox ── */
+    const card     = document.getElementById('floorplan-card');
+    const lightbox = document.getElementById('floorplan-lightbox');
+    const lbClose  = document.getElementById('lightbox-close');
+
+    card.addEventListener('click', () => lightbox.classList.add('open'));
+    lbClose.addEventListener('click', () => lightbox.classList.remove('open'));
+    lightbox.addEventListener('click', e => {
+      if (e.target === lightbox) lightbox.classList.remove('open');
+    });
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape') lightbox.classList.remove('open');
+    });
+
+    /* ── Fullscreen ── */
+    const fsBtn       = document.getElementById('fs-btn');
+    const fsEnterIcon = document.getElementById('fs-icon-enter');
+    const fsExitIcon  = document.getElementById('fs-icon-exit');
+
+    function updateFsIcon() {
+      const isFull = !!document.fullscreenElement;
+      fsEnterIcon.style.display = isFull ? 'none' : 'block';
+      fsExitIcon.style.display  = isFull ? 'block' : 'none';
+    }
+
+    fsBtn.addEventListener('click', () => {
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen().catch(() => {});
+      } else {
+        document.exitFullscreen().catch(() => {});
+      }
+    });
+    document.addEventListener('fullscreenchange', updateFsIcon);
+  </script>
+</body>
+</html>
